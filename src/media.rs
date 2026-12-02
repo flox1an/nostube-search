@@ -213,13 +213,12 @@ async fn check_urls(
             {
                 row["contentLength"] = json!(v);
             }
-            checked.push(row);
             if available {
+                checked.push(row);
                 return ("available".into(), Some(url.clone()), checked);
             }
-        } else {
-            checked.push(row);
         }
+        checked.push(row);
     }
     (
         if unavailable { "unavailable" } else { "error" }.into(),
@@ -360,18 +359,6 @@ pub async fn check_once(meili: &Meili) -> Result<()> {
         }
     }
     Ok(())
-}
-pub async fn run_checker(meili: &Meili) -> Result<()> {
-    loop {
-        if let Err(e) = check_once(meili).await {
-            eprintln!("[AvailabilityChecker] {e:#}");
-        }
-        tokio::time::sleep(Duration::from_millis(env_u64(
-            "MEDIA_AVAILABILITY_CHECK_INTERVAL_MS",
-            600_000,
-        )))
-        .await;
-    }
 }
 
 #[cfg(test)]

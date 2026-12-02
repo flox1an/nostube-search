@@ -257,9 +257,7 @@ async fn policy(
 }
 fn preset_filters(safety: &SafetyInput, policy: &Value) -> Vec<String> {
     let mut filters = safety::default_filters(&safety.nsfw_filter);
-    if safety.preset_pubkey.is_some() {
-        filters.extend(safety::build_preset_filters(policy, &safety.nsfw_filter));
-    }
+    filters.extend(safety::build_preset_filters(policy, &safety.nsfw_filter));
     filters
 }
 fn group_filters(values: impl Iterator<Item = String>) -> Option<String> {

@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bech32::Hrp;
     use serde_json::json;
 
     #[test]
@@ -65,7 +66,7 @@ mod tests {
         let events = vec![json!({"kind":7,"tags":[["e",id]]})];
         let videos =
             vec![json!({"event_id":id,"pubkey":"author","kind":21,"tags":["Nostr","music"]})];
-        let p = profile("user", &events, &videos);
+        let p = profile("user", refs(&events), &videos);
         assert_eq!(affinities(&json!({"kind":21,"tags":["nostr"]}), &p).0, 1.0);
         assert_eq!(
             affinities(&json!({"kind":22,"tags":["cooking"]}), &p).2,
@@ -351,7 +352,7 @@ use crate::{
     util::{env_bool, env_list, env_u64, quote, truncate},
 };
 use anyhow::{Result, anyhow};
-use bech32::{Hrp, primitives::decode::CheckedHrpstring};
+use bech32::primitives::decode::CheckedHrpstring;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -457,26 +458,30 @@ pub fn parse_video_ref(input: &str) -> Result<Value> {
 fn event_link(v: &Value) -> Result<String> {
     let kind = v.get("kind").and_then(Value::as_u64).unwrap_or(0) as u32;
     let address = matches!(kind, 34235 | 34236) && !identifier(v).is_empty();
-    let mut data = Vec::new();
-    let mut push = |tag: u8, bytes: &[u8]| -> Result<()> {
-        let len = u8::try_from(bytes.len()).map_err(|_| anyhow!("NIP-19 TLV too long"))?;
-        data.extend_from_slice(&[tag, len]);
-        data.extend_from_slice(bytes);
-        Ok(())
-    };
-    push(3, &kind.to_be_bytes())?;
-    if address || !s(v, "pubkey").is_empty() {
-        push(2, &hex::decode(s(v, "pubkey"))?)?;
-    }
-    if address {
-        push(0, identifier(v).as_bytes())?;
+    let kind_bytes = kind.to_be_bytes();
+    let author = if address || !s(v, "pubkey").is_empty() {
+        let author = hex::decode(s(v, "pubkey"))?;
+        if author.len() > u8::MAX as usize {
+            return Err(anyhow!("NIP-19 TLV too long"));
+        }
+        Some(author)
     } else {
-        push(0, &hex::decode(s(v, "event_id"))?)?;
+        None
+    };
+    let target = if address {
+        identifier(v).as_bytes().to_vec()
+    } else {
+        hex::decode(s(v, "event_id"))?
+    };
+    if target.len() > u8::MAX as usize {
+        return Err(anyhow!("NIP-19 TLV too long"));
     }
-    Ok(bech32::encode::<Nip19Checksum>(
-        Hrp::parse(if address { "naddr" } else { "nevent" })?,
-        &data,
-    )?)
+    let mut fields = vec![(3, kind_bytes.as_slice())];
+    if let Some(author) = &author {
+        fields.push((2, author));
+    }
+    fields.push((0, &target));
+    crate::nip19::encode(if address { "naddr" } else { "nevent" }, &fields)
 }
 fn normalize_user(input: &str) -> Result<Option<String>> {
     let input = input.trim();
@@ -633,8 +638,11 @@ fn refs(events: &[Value]) -> (Vec<String>, Vec<String>, HashMap<String, f64>) {
     }
     (ids, addresses, weights)
 }
-fn profile(pubkey: &str, events: &[Value], videos: &[Value]) -> Value {
-    let (ids, addresses, weights) = refs(events);
+fn profile(
+    pubkey: &str,
+    (ids, addresses, weights): (Vec<String>, Vec<String>, HashMap<String, f64>),
+    videos: &[Value],
+) -> Value {
     let mut tags = HashMap::<String, f64>::new();
     let mut authors = HashMap::<String, f64>::new();
     let mut kinds = HashMap::<String, f64>::new();
@@ -867,7 +875,8 @@ impl RecommendationService {
     }
     async fn build_profile_from_relays(&self, pubkey: String, relays: &[String]) -> Result<Value> {
         let events=fetch_events(relays,json!({"authors":[pubkey],"kinds":[7,1,9735],"limit":env_u64("RECOMMENDATION_SIGNAL_LIMIT",300)}),env_u64("RECOMMENDATION_SIGNAL_MAX_WAIT_MS",5000)).await?;
-        let (ids, addresses, _) = refs(&events);
+        let references = refs(&events);
+        let (ids, addresses, _) = &references;
         let ef = ids
             .iter()
             .take(100)
@@ -897,7 +906,7 @@ impl RecommendationService {
                 videos.extend(hits(video_search(&self.meili,json!({"q":"","limit":100,"offset":0,"filter":[format!("({})",f.join(" OR "))]})).await?));
             }
         }
-        Ok(profile(&pubkey, &events, &videos))
+        Ok(profile(&pubkey, references, &videos))
     }
     async fn user_profile(&self, key: String) -> Option<Value> {
         if let Some(v) = self.profiles.get(&key).await {

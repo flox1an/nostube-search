@@ -488,7 +488,6 @@ pub fn event_to_document(
             candidates.push(s);
         }
     }
-    let mut images = Vec::new();
     let mut fallbacks = Vec::new();
     let mut video: Option<HashMap<String, String>> = None;
     let mut audio = None;
@@ -501,7 +500,9 @@ pub fn event_to_document(
                 let v = v.trim();
                 if !v.is_empty() {
                     if key == "image" {
-                        images.push(v.to_owned());
+                        if !candidates.iter().any(|candidate| candidate == v) {
+                            candidates.push(v.to_owned());
+                        }
                     } else if key == "fallback" || key == "mirror" {
                         fallbacks.push(v.to_owned());
                     }
@@ -516,11 +517,6 @@ pub fn event_to_document(
             Some(m) if m.starts_with("video/") && video.is_none() => video = Some(f),
             Some(m) if m.starts_with("audio/") && audio.is_none() => audio = Some(f),
             _ => {}
-        }
-    }
-    for image in images {
-        if !candidates.contains(&image) {
-            candidates.push(image);
         }
     }
     let playable = video.or(audio).unwrap_or_default();

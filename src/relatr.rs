@@ -99,15 +99,6 @@ impl Drop for ClientGuard {
     }
 }
 
-pub async fn call_tool(pubkeys: &[String]) -> Result<Value> {
-    call_tool_at(
-        pubkeys,
-        "wss://relay2.contextvm.org",
-        PublicKey::parse(SERVER)?,
-    )
-    .await
-}
-
 async fn call_tool_at(pubkeys: &[String], relay: &str, server: PublicKey) -> Result<Value> {
     let keys = Keys::generate();
     let mut guard = ClientGuard::new();

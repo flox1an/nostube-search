@@ -202,7 +202,7 @@ async fn batch(
         HashMap::new()
     };
     let profiles = storage::get_profiles(&keys).await?;
-    let preliminary: Vec<Value> = events
+    let mut docs: Vec<Value> = events
         .iter()
         .map(|e| {
             domain::event_to_document(
@@ -215,31 +215,26 @@ async fn batch(
             )
         })
         .collect();
-    let availability_keys: Vec<String> = preliminary
+    let availability_keys: Vec<String> = docs
         .iter()
         .filter_map(|doc| doc["mediaAvailabilityKey"].as_str().map(str::to_owned))
         .collect();
     let availability = media::load_availability(meili, &availability_keys).await?;
     let playlist = storage::read_playlist_scores();
-    let docs: Vec<Value> = events
-        .iter()
-        .zip(preliminary.iter())
-        .map(|(e, pre)| {
-            let key = pre["mediaAvailabilityKey"].as_str();
-            let mut doc = domain::event_to_document(
-                e,
-                profiles.get(text(e, "pubkey")),
-                counts.get(text(e, "id")),
-                None,
-                *trust.get(text(e, "pubkey")).unwrap_or(&0.5),
-                key.and_then(|k| availability.get(k)),
-            );
-            // Rewriting a video must not reset its playlist link.
-            let score = doc["id"].as_str().and_then(|id| playlist.get(id)).copied();
-            doc["playlistScore"] = json!(score.unwrap_or(0.0));
-            doc
-        })
-        .collect();
+    for doc in &mut docs {
+        let key = doc["mediaAvailabilityKey"].as_str();
+        let snapshot =
+            media::snapshot_from_availability(key, key.and_then(|k| availability.get(k)));
+        if let (Some(doc), Some(snapshot)) = (doc.as_object_mut(), snapshot.as_object()) {
+            doc.extend(snapshot.clone());
+            let score = doc
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| playlist.get(id))
+                .copied();
+            doc.insert("playlistScore".into(), json!(score.unwrap_or(0.0)));
+        }
+    }
     for (word, count) in domain::collect_words(&docs) {
         *acc.words.entry(word).or_default() += count;
     }
