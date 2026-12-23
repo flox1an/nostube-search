@@ -18,7 +18,7 @@ hero:
 
 features:
   - title: Get running
-    details: Start the API and background indexer with Docker Compose, or run the TypeScript application locally.
+    details: Start the API and background indexer with Docker Compose, or run the Rust application locally.
     link: /guide/getting-started
   - title: Configure your instance
     details: Choose source relays, indexing intervals, safety policies, cache settings and API limits.
